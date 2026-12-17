@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isMember() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/membri/$(request.auth.uid));
+    }
+    // Foto e PDF: caricano solo le persone con accesso, max 20 MB
+    match /files/{file} {
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.size < 20 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf');
+      allow update, delete: if false;
+    }
+  }
+}

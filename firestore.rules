@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signed()    { return request.auth != null; }
+    function memberPath(){ return /databases/$(database)/documents/membri/$(request.auth.uid); }
+    function isMember()  { return signed() && exists(memberPath()); }
+    function isGestore() { return isMember() && get(memberPath()).data.ruolo == 'gestore'; }
+    function codes()     { return get(/databases/$(database)/documents/segreti/accesso).data; }
+
+    // Persone con accesso: si entra solo con il codice giusto
+    match /membri/{uid} {
+      allow read: if signed() && (request.auth.uid == uid || isGestore());
+      allow create: if signed() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nome', 'ruolo', 'codice', 'quando'])
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() > 2 && request.resource.data.nome.size() < 80
+        && ((request.resource.data.ruolo == 'volontario' && request.resource.data.codice == codes().codiceVolontari)
+         || (request.resource.data.ruolo == 'gestore'   && request.resource.data.codice == codes().codiceGestori));
+      allow update: if false;
+      allow delete: if isGestore() || (signed() && request.auth.uid == uid);
+    }
+
+    // Codici di accesso: li vedono e cambiano solo i gestori
+    match /segreti/{id} {
+      allow read, write: if isGestore();
+    }
+
+    // Solo i gestori modificano piano, calendario e impostazioni
+    match /controlli/{id}    { allow read: if isMember(); allow write: if isGestore(); }
+    match /giornate/{id}     { allow read: if isMember(); allow write: if isGestore(); }
+    match /impostazioni/{id} { allow read: if isMember(); allow write: if isGestore(); }
+
+    // Volontari: compilano schede e gestiscono i guasti; eliminare spetta ai gestori
+    match /esecuzioni/{id}   { allow read, create, update: if isMember(); allow delete: if isGestore(); }
+    match /segnalazioni/{id} { allow read, create, update: if isMember(); allow delete: if isGestore(); }
+    match /registro/{id}     { allow read, create: if isMember(); allow update, delete: if isGestore(); }
+  }
+}
